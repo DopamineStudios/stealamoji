@@ -1,24 +1,27 @@
 from __future__ import annotations
 
 import asyncio
-
 import aiohttp
 from discord.ext import commands, tasks
 
-from config import HEARTBEAT_URL
+from stealamoji.core.config import HEARTBEAT_URL
 
 
 class StatusHeartbeat(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.heartbeat_url = HEARTBEAT_URL
-        self.send_heartbeat.start()
+        if self.heartbeat_url:
+            self.send_heartbeat.start()
 
     def cog_unload(self):
-        self.send_heartbeat.cancel()
+        if self.heartbeat_url:
+            self.send_heartbeat.cancel()
 
     @tasks.loop(minutes=1.0)
     async def send_heartbeat(self):
+        if not self.heartbeat_url:
+            return
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
                 async with session.get(self.heartbeat_url) as response:

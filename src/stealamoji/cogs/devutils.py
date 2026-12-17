@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import discord
 from beacon import beacon_commands, ViewPaginator
 from discord.ext import commands
@@ -5,6 +7,7 @@ from discord.ext import commands
 class DevUtils(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+
     @beacon_commands.command(name="ls", description=".", permissions_preset="bot_owner")
     async def listservers(self, interaction: discord.Interaction):
         guilds = self.bot.guilds
@@ -30,5 +33,6 @@ class DevUtils(commands.Cog):
             view=view,
             ephemeral=True
         )
+
 async def setup(bot):
     await bot.add_cog(DevUtils(bot))
