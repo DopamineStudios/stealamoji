@@ -1,0 +1,37 @@
+[project]
+name = "stealamoji"
+version = "1.0.0"
+description = "Discord bot to steal custom emojis"
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = [
+    "discord-py>=2.7.1",
+    "aiohttp>=3.9.0",
+    "python-dotenv>=1.0.0",
+    "discord-beacon>=4.7.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.8.0",
+    "ruff>=0.3.0",
+]
+
+[build-system]
+requires = ["setuptools>=61.0.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["stealamoji*"]
+
+[tool.pytest.ini_options]
+minversion = "6.0"
+addopts = "-ra -q"
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

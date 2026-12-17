@@ -1,12 +1,14 @@
+from __future__ import annotations
+
 import asyncio
 import random
-import re
 import traceback
-import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands
 from beacon import beacon_commands, preconditions
+from stealamoji.services.emoji_service import EmojiService
+from stealamoji.ui.views import create_success_view
 
 
 class EmojiStealer(commands.Cog):
@@ -104,57 +106,15 @@ class EmojiStealer(commands.Cog):
         try:
             await interaction.response.defer(thinking=True)
 
-            partial_emoji = None
-            emoji_id = None
-            emoji_name = name
-            cleaned_input = emoji.strip()
-            direct_urls = []
-            is_animated = False
-
-            try:
-                parsed = discord.PartialEmoji.from_str(emoji)
-                if parsed and parsed.is_custom_emoji():
-                    partial_emoji = parsed
-                    emoji_id = partial_emoji.id
-                    is_animated = partial_emoji.animated
-                    if not emoji_name:
-                        emoji_name = partial_emoji.name or f"stealamoji_{emoji_id}"
-            except Exception:
-                pass
-
-            if not emoji_id and cleaned_input.isdigit():
-                emoji_id = int(cleaned_input)
-                if not emoji_name:
-                    emoji_name = f"stealamoji_{emoji_id}"
-
-            if not emoji_id and cleaned_input.lower().startswith(("http://", "https://")):
-                direct_urls.append(cleaned_input)
-                match = re.search(r"/emojis/(\d+)\.(png|gif|webp|jpeg)", cleaned_input, re.IGNORECASE)
-                if match:
-                    emoji_id = int(match.group(1))
-                    if match.group(2).lower() == "gif":
-                        is_animated = True
-
-                if not emoji_name:
-                    from urllib.parse import urlparse
-                    import os
-                    path = urlparse(cleaned_input).path
-                    basename = os.path.basename(path)
-                    name_part, _ = os.path.splitext(basename)
-                    if name_part:
-                        emoji_name = name_part
-                    else:
-                        emoji_name = f"stealamoji_{emoji_id if emoji_id else 'media'}"
+            partial_emoji, emoji_id, emoji_name, direct_urls, is_animated = EmojiService.parse_emoji_input(emoji)
+            if name:
+                emoji_name = name
 
             if not emoji_id and not direct_urls:
                 await interaction.followup.send(
                     "Invalid input. Please provide a valid custom emoji, numerical emoji ID, Discord emoji link, or media link."
                 )
                 return
-
-            emoji_name = re.sub(r"[^a-zA-Z0-9_]", "", emoji_name)[:32]
-            if len(emoji_name) < 2:
-                emoji_name = f"stealamoji_{emoji_id if emoji_id else 'emoji'}"
 
             urls_to_try = []
             if direct_urls:
@@ -167,15 +127,7 @@ class EmojiStealer(commands.Cog):
                     f"https://cdn.discordapp.com/emojis/{emoji_id}.png",
                 ]
 
-            image_bytes = None
-            async with aiohttp.ClientSession() as session:
-                for url in urls_to_try:
-                    async with session.get(url) as resp:
-                        if resp.status == 200:
-                            image_bytes = await resp.read()
-                            break
-                        else:
-                            continue
+            image_bytes = await EmojiService.download_emoji_image(urls_to_try)
 
             if not image_bytes:
                 await interaction.followup.send(
@@ -184,7 +136,6 @@ class EmojiStealer(commands.Cog):
                 return
 
             try:
-                # Set a short timeout so the bot doesn't hang for 576 seconds waiting for discord.py's internal retry
                 new_emoji = await asyncio.wait_for(
                     interaction.guild.create_custom_emoji(
                         name=emoji_name,
@@ -194,30 +145,15 @@ class EmojiStealer(commands.Cog):
                     timeout=5.0
                 )
 
-                view = discord.ui.LayoutView()
-                container = discord.ui.Container()
-                container.add_item(discord.ui.TextDisplay("## <:robber:1537842844340064287> Emoji Heist Successful"))
-                container.add_item(discord.ui.TextDisplay(f"Successfully stole {new_emoji} as `:{new_emoji.name}:`"))
-                invite_btn = discord.ui.Button(label="Invite", style=discord.ButtonStyle.link,
-                                               url="https://stealamoji.dopaminestudios.in/invite")
-                website_btn = discord.ui.Button(label="Website", style=discord.ButtonStyle.link,
-                                                url="https://stealamoji.dopaminestudios.in/")
                 num = random.randint(1, 3)
-                if num == 2:
-                    row = discord.ui.ActionRow()
-                    row.add_item(invite_btn)
-                    container.add_item(row)
-                elif num == 3:
-                    row = discord.ui.ActionRow()
-                    row.add_item(website_btn)
-                    container.add_item(row)
-
-                view.add_item(container)
+                include_invite = (num == 2)
+                include_website = (num == 3)
+                view = create_success_view(new_emoji, include_invite=include_invite, include_website=include_website)
                 await interaction.followup.send(view=view)
 
             except asyncio.TimeoutError:
                 await interaction.followup.send(
-                    f"⚠️ **Rate Limit Exceeded:** Discord is currently rate-limiting emoji additions for this server. This rate limit applies to all bots and users in the server, not just Steal a 'Moji. Please try again later."
+                    f"⚠️ **Rate Limit Exceeded:** Discord is currently rate-limiting emoji additions for this server. Please try again later."
                 )
 
             except discord.HTTPException as e:
@@ -231,7 +167,6 @@ class EmojiStealer(commands.Cog):
                         f"Please try again in **{time_str}**."
                     )
                 elif e.code == 30008:
-                    is_animated = partial_emoji.animated if partial_emoji else False
                     emoji_type = "animated" if is_animated else "static"
                     await interaction.followup.send(
                         f"Failed to add emoji: This server has reached its limit for {emoji_type} emojis!"
@@ -241,7 +176,8 @@ class EmojiStealer(commands.Cog):
                         f"Failed to add emoji to server: `{e.text}`"
                     )
         except Exception as e:
-            self.bot.logger.critical(f"ERROR in /steal command\n{e}\n{traceback.format_exc()}")
+            if hasattr(self.bot, "logger") and self.bot.logger:
+                self.bot.logger.critical(f"ERROR in /steal command\n{e}\n{traceback.format_exc()}")
 
 
 async def setup(bot: commands.Bot):
